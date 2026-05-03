@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Local agent artifacts (generated at runtime)
+memory_store.json
+eval_report_*.json
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
