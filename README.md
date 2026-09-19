@@ -1,55 +1,82 @@
 # Agentic AI Portfolio
 
-Four production-quality Python projects demonstrating agentic AI engineering—tool loops, multi-agent systems, memory, and evaluation—using an **OpenAI-compatible API** (OpenRouter or OpenAI direct; no LangChain).
+A showcase of **9 production-quality AI agent projects**, each using a different real-world framework. Every project demonstrates the framework's unique strengths — not toy examples, not simulations.
 
-**Author:** [Kato Ernest Henry](https://github.com/ernesthenry) · **Companion repo:** [Data Science Portfolio](https://github.com/ernesthenry/data-science-portfolio) (ML, RAG demos, MLOps, churn, fraud, recsys).
+## Framework Map
 
-## Projects
+| # | Project | Framework | Key Concepts |
+|---|---|---|---|
+| 1 | [ReAct Agent](./project1-react-agent/) | **LangChain** | `create_react_agent`, `AgentExecutor`, `@tool`, real Tavily search |
+| 2 | [Multi-Agent Code Reviewer](./project2-multi-agent-code-reviewer/) | **CrewAI** | `Agent`, `Task`, `Crew`, `Process.sequential`, role-based specialists |
+| 3 | [Persistent Memory Agent](./project3-persistent-memory-agent/) | **LlamaIndex** | `VectorStoreIndex`, `ChromaVectorStore`, real embeddings, `ChatMemoryBuffer` |
+| 4 | [Agent Eval Framework](./project4-agent-eval-framework/) | **DeepEval** | `GEval` LLM-as-judge, `BaseMetric`, `evaluate()`, CI-ready |
+| 5 | [Research Pipeline](./project5-research-pipeline/) | **LangGraph** | `StateGraph`, conditional edges, `MemorySaver`, real Tavily search per node |
+| 6 | [Collaborative Coding Team](./project6-coding-team/) | **AutoGen** | `GroupChat`, `AssistantAgent`, `UserProxyAgent`, code execution |
+| 7 | [Enterprise Process Assistant](./project7-enterprise-assistant/) | **Semantic Kernel** | `@kernel_function` plugins, `FunctionChoiceBehavior.Auto()`, `ChatHistory` |
+| 8 | [Structured Data Extraction](./project8-structured-extraction/) | **Pydantic AI** | `result_type`, `@agent.tool`, `RunContext`, `ModelRetry`, field validators |
+| 9 | [Observability & Tracing](./project9-observability/) | **Arize Phoenix** | OTEL auto-instrumentation, custom spans, token counting, latency histograms |
 
-| # | Project | Key concepts |
+## Observability Strategy
+
+Two complementary layers:
+
+| Layer | Scope | Setup |
 |---|---|---|
-| 1 | [ReAct Agent from Scratch](./project1-react-agent/) | Tool use, think-act-observe loop, no frameworks |
-| 2 | [Multi-Agent Code Reviewer](./project2-multi-agent-code-reviewer/) | Orchestrator pattern, parallel agents, structured outputs |
-| 3 | [Persistent Memory Agent](./project3-persistent-memory-agent/) | Vector search, cross-session memory, distillation |
-| 4 | [Agent Eval Framework](./project4-agent-eval-framework/) | LLM-as-judge, benchmarking, CI integration |
+| **LangSmith** | P1 + P5 (LangChain / LangGraph) | Set `LANGCHAIN_TRACING_V2=true` + `LANGCHAIN_API_KEY` |
+| **Arize Phoenix** | P2–P9 (all other frameworks) | Runs locally at `http://localhost:6006` — no account needed |
 
-## Quick start
+## Setup
 
 ```bash
-# Set your API key (OpenRouter is checked first, then OpenAI)
-export OPENROUTER_API_KEY=your_key_here
-# or: export OPENAI_API_KEY=your_key_here
+# 1. Clone and enter the repo
+git clone <repo-url> && cd agentic_ai_portfolio
 
-# Optional: model id (OpenRouter often uses prefixes, e.g. openai/gpt-4o-mini)
-export LLM_MODEL=gpt-4o-mini
+# 2. Copy and fill in your API keys
+cp .env.example .env
+# Required: OPENROUTER_API_KEY or OPENAI_API_KEY
+# Required for P1 + P5 web search: TAVILY_API_KEY
+# Optional (LangSmith): LANGCHAIN_API_KEY
 
-# Run one project at a time (from repo root — scripts load ../shared_llm.py)
-cd project1-react-agent && pip install -r requirements.txt && python agent.py
+# 3. Install dependencies for any project
+pip install -r project1-react-agent/requirements.txt
 
-cd ../project2-multi-agent-code-reviewer && pip install -r requirements.txt && python reviewer.py
-
-cd ../project3-persistent-memory-agent && pip install -r requirements.txt && python memory_agent.py
-
-cd ../project4-agent-eval-framework && pip install -r requirements.txt && python eval_framework.py
+# 4. Run it
+python project1-react-agent/agent.py
 ```
 
-## What each project shows employers
+## API Keys Needed
 
-**Project 1** — You understand the primitives. You can explain how tool use works at the API level (chat completions + function calling), not just "I used a framework."
+| Key | Where to get | Used by |
+|---|---|---|
+| `OPENROUTER_API_KEY` or `OPENAI_API_KEY` | [openrouter.ai](https://openrouter.ai) / [platform.openai.com](https://platform.openai.com) | All projects |
+| `TAVILY_API_KEY` | [tavily.com](https://tavily.com) — free tier | P1, P5 |
+| `LANGCHAIN_API_KEY` | [smith.langchain.com](https://smith.langchain.com) — free | P1, P5 (optional tracing) |
 
-**Project 2** — You think in systems. Orchestrator + specialist agents is the dominant pattern in production AI engineering today.
+## Project Descriptions
 
-**Project 3** — You understand memory and context management — critical for any long-running agent in production.
+### P1 — ReAct Agent (LangChain)
+`create_react_agent` + `AgentExecutor` with real Tavily web search, file I/O, and Python execution. LangSmith auto-traces every Thought/Action/Observation cycle.
 
-**Project 4** — You measure what you build. Most candidates can't answer "how do you know your agent is getting better?" This project answers that.
+### P2 — Multi-Agent Code Reviewer (CrewAI)
+Three specialist agents (Security, Style, Performance) run sequentially then an Orchestrator agent synthesises a prioritised final report. Phoenix traces the CrewAI spans.
 
-## Stack
+### P3 — Persistent Memory Agent (LlamaIndex)
+Memories persist across sessions in a local ChromaDB vector store with real embeddings. The `OpenAIAgent` uses `save_memory` / `search_memory` tools and a `ChatMemoryBuffer` for short-term context.
 
-- Python 3.11+
-- `openai` Python SDK in [OpenAI-compatible mode](https://openrouter.ai/docs) (OpenRouter or OpenAI)
-- Shared helpers in `shared_llm.py` at repo root; each project adds the parent directory to `sys.path` when you run its script from that folder
+### P4 — Agent Eval Framework (DeepEval)
+`GEval` grades open-ended responses against a rubric (LLM-as-judge). `ContainsStringsMetric` handles deterministic checks. `evaluate()` outputs JSON reports and exits non-zero on CI regression.
 
-## Links
+### P5 — Research Pipeline (LangGraph)
+A stateful `StateGraph`: Planner → Researcher (real Tavily) → Writer → Reviewer with a conditional edge that loops back to Writer if quality < 0.8 (max 2 revisions). `MemorySaver` enables human-in-the-loop checkpointing.
 
-- [Data Science Portfolio](https://github.com/ernesthenry/data-science-portfolio) — classical ML, forecasting, experimentation, RAG retrieval demos, MLOps
-- [GitHub profile](https://github.com/ernesthenry)
+### P6 — Collaborative Coding Team (AutoGen)
+Three agents in a `GroupChat`: Coder writes, CodeReviewer critiques, Executor runs the code. Terminates when the Coder signals `TASK_COMPLETE`.
+
+### P7 — Enterprise Process Assistant (Semantic Kernel)
+Four `@kernel_function` plugins: Email, Document, Scheduler, Data. `FunctionChoiceBehavior.Auto()` automatically selects the right plugin(s) for each user request. Full multi-turn `ChatHistory`.
+
+### P8 — Structured Data Extraction (Pydantic AI)
+Extracts fully-typed `InvoiceData` (with `LineItem` list, field validators, currency normalisation) from raw invoice text. `result_type` guarantees structured output; `ModelRetry` auto-re-prompts on validation failure.
+
+### P9 — Observability & Tracing (Arize Phoenix)
+Launches a local Phoenix UI, instruments all OpenAI calls via OTEL, wraps agent runs and tool calls in custom spans, and exposes a `analyze_traces.py` script that queries the span DataFrame for cost/latency reports.

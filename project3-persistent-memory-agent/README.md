@@ -42,7 +42,7 @@ Assistant: Great to meet you, David! I'll remember that...
 
 # Kill the process. Restart.
 
-# Session 2  
+# Session 2
 You: What was I working on?
 Assistant: You mentioned you're building an agentic AI portfolio targeting Big Tech interviews, David.
 ```

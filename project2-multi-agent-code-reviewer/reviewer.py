@@ -1,23 +1,53 @@
 """
-Multi-Agent Code Reviewer
-Demonstrates: Orchestrator pattern, specialist agents, parallel execution
+Multi-Agent Code Reviewer — CrewAI
+Demonstrates: Agent, Task, Crew, Process.parallel, role-based orchestration
+Framework: CrewAI >= 0.80
+Observability: Arize Phoenix captures CrewAI spans via openinference-instrumentation-crewai
 """
 
-import asyncio
-import json
+import os
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
+
+from crewai import Agent, Crew, LLM, Process, Task
 
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from shared_llm import build_openai_compat_client, chat_completion_text, get_chat_model
 
-client = build_openai_compat_client()
-MODEL = get_chat_model()
+# ─── Optional: Arize Phoenix observability ────────────────────────────────────
+# Uncomment to enable local trace UI at http://localhost:6006
+# import phoenix as px
+# from openinference.instrumentation.crewai import CrewAIInstrumentor
+# session = px.launch_app()
+# CrewAIInstrumentor().instrument()
+
+# Disable CrewAI's own telemetry (it phones home by default)
+os.environ.setdefault("CREWAI_TELEMETRY_OPT_OUT", "true")
+
+
+# ─── LLM setup (OpenRouter or OpenAI) ─────────────────────────────────────────
+
+def build_llm() -> LLM:
+    router_key = os.environ.get("OPENROUTER_API_KEY")
+    openai_key = os.environ.get("OPENAI_API_KEY")
+    model = os.environ.get("LLM_MODEL", "gpt-4o-mini")
+    if router_key:
+        return LLM(
+            model=f"openai/{model}",
+            base_url="https://openrouter.ai/api/v1",
+            api_key=router_key,
+        )
+    if openai_key:
+        return LLM(model=model, api_key=openai_key)
+    raise RuntimeError("Set OPENROUTER_API_KEY or OPENAI_API_KEY.")
+
+
+llm = build_llm()
+
+# ─── Sample code to review ────────────────────────────────────────────────────
 
 SAMPLE_CODE = '''
 import sqlite3
@@ -26,173 +56,164 @@ import hashlib
 def login(username, password):
     conn = sqlite3.connect("users.db")
     cursor = conn.cursor()
-    # Get user from database
-    query = f"SELECT * FROM users WHERE username = '{username}'"
+    query = f"SELECT * FROM users WHERE username = \'{username}\'"
     cursor.execute(query)
     user = cursor.fetchone()
-    
     if user and user[2] == password:
         return {"status": "ok", "user_id": user[0]}
     return {"status": "fail"}
 
 def process_payment(amount, card_number):
-    # Process the payment
     print(f"Processing payment of {amount} with card {card_number}")
     # TODO: add actual payment processing
     return True
 
 def get_all_users():
-    conn = sqlite3.connect("users.db")  
+    conn = sqlite3.connect("users.db")
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM users")
     return cursor.fetchall()
 '''
 
 
-@dataclass
-class ReviewResult:
-    agent: str
-    findings: list[str]
-    severity: str  # "critical", "high", "medium", "low"
-    raw_response: str
+# ─── Specialist Agents ────────────────────────────────────────────────────────
+
+security_agent = Agent(
+    role="Senior Security Engineer",
+    goal="Identify every security vulnerability in the provided Python code.",
+    backstory=(
+        "You are a senior application security engineer with 10+ years specialising "
+        "in Python security. You know the OWASP Top 10 inside out and immediately spot "
+        "SQL injection, hardcoded secrets, missing authentication, insecure data handling, "
+        "and other common vulnerabilities. You are thorough and never miss a critical issue."
+    ),
+    llm=llm,
+    verbose=True,
+)
+
+style_agent = Agent(
+    role="Senior Python Engineer (Code Quality)",
+    goal="Identify all code quality, style, and maintainability issues in the Python code.",
+    backstory=(
+        "You are a principal Python engineer who cares deeply about clean, maintainable code. "
+        "You enforce PEP 8, require docstrings and type hints, catch anti-patterns, "
+        "resource leaks (unclosed connections, files), poor naming, and missing error handling. "
+        "You produce actionable, specific feedback — not vague suggestions."
+    ),
+    llm=llm,
+    verbose=True,
+)
+
+performance_agent = Agent(
+    role="Backend Performance Engineer",
+    goal="Identify all performance and scalability issues in the Python code.",
+    backstory=(
+        "You are a backend engineer who has optimised Python services handling millions of "
+        "requests per day. You spot N+1 queries, missing connection pooling, inefficient "
+        "algorithms, unnecessary DB round-trips, missing indexes implied by query patterns, "
+        "and other scalability bottlenecks at a glance."
+    ),
+    llm=llm,
+    verbose=True,
+)
+
+orchestrator_agent = Agent(
+    role="Engineering Lead (Code Review Synthesiser)",
+    goal=(
+        "Synthesise findings from multiple specialist agents into a clear, prioritised, "
+        "actionable final code review report."
+    ),
+    backstory=(
+        "You are a senior engineering lead who receives input from security, quality, and "
+        "performance reviewers. You deduplicate overlapping findings, rank by business risk "
+        "(security > correctness > performance > style), and produce a numbered priority list "
+        "with an overall risk rating and a concrete go/no-go recommendation."
+    ),
+    llm=llm,
+    verbose=True,
+)
 
 
-def call_specialist(system_prompt: str, code: str, agent_name: str) -> ReviewResult:
-    """Call a single specialist agent and parse its structured response."""
-    raw = chat_completion_text(
-        client,
-        MODEL,
-        system=system_prompt,
-        user=f"Review this code:\n\n```python\n{code}\n```\n\nRespond with valid JSON only.",
-        max_tokens=1500,
-    ).strip()
+# ─── Tasks ────────────────────────────────────────────────────────────────────
 
-    if raw.startswith("```"):
-        raw = raw.split("```")[1]
-        if raw.startswith("json"):
-            raw = raw[4:]
-    raw = raw.strip()
+def build_tasks(code: str) -> tuple[Task, Task, Task, Task]:
+    code_block = f"```python\n{code}\n```"
 
-    try:
-        parsed = json.loads(raw)
-        return ReviewResult(
-            agent=agent_name,
-            findings=parsed.get("findings", []),
-            severity=parsed.get("severity", "medium"),
-            raw_response=raw,
-        )
-    except json.JSONDecodeError:
-        return ReviewResult(
-            agent=agent_name,
-            findings=[f"Agent response (parse error): {raw[:300]}"],
-            severity="medium",
-            raw_response=raw,
-        )
-
-
-SECURITY_PROMPT = """You are a senior security engineer specialising in Python application security.
-Identify security vulnerabilities including: SQL injection, hardcoded secrets, missing auth, 
-insecure data handling, and OWASP Top 10 issues.
-
-Respond ONLY with this JSON structure (no markdown, no extra text):
-{
-  "findings": ["finding 1", "finding 2"],
-  "severity": "critical|high|medium|low"
-}"""
-
-STYLE_PROMPT = """You are a senior Python engineer focused on code quality.
-Check for: PEP 8 violations, missing docstrings, poor naming, missing type hints,
-missing error handling, resource leaks (unclosed connections), and anti-patterns.
-
-Respond ONLY with this JSON structure (no markdown, no extra text):
-{
-  "findings": ["finding 1", "finding 2"],
-  "severity": "critical|high|medium|low"
-}"""
-
-PERFORMANCE_PROMPT = """You are a backend performance engineer.
-Identify: N+1 queries, missing connection pooling, inefficient algorithms,
-missing indexes implied by query patterns, and unnecessary database round-trips.
-
-Respond ONLY with this JSON structure (no markdown, no extra text):
-{
-  "findings": ["finding 1", "finding 2"],
-  "severity": "critical|high|medium|low"
-}"""
-
-
-async def run_specialist_async(system_prompt: str, code: str, name: str) -> ReviewResult:
-    """Run a specialist in a thread pool so we can parallelize."""
-    loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(
-        None, call_specialist, system_prompt, code, name
-    )
-
-
-async def run_parallel_review(code: str) -> list[ReviewResult]:
-    """Run all three specialists in parallel."""
-    print("🔍 Running specialist agents in parallel...\n")
-    tasks = [
-        run_specialist_async(SECURITY_PROMPT, code, "Security Agent"),
-        run_specialist_async(STYLE_PROMPT, code, "Style Agent"),
-        run_specialist_async(PERFORMANCE_PROMPT, code, "Performance Agent"),
-    ]
-    return await asyncio.gather(*tasks)
-
-
-def orchestrate(code: str, results: list[ReviewResult]) -> str:
-    """Orchestrator synthesises all specialist findings into a final report."""
-    print("🧠 Orchestrator synthesising findings...\n")
-
-    findings_text = "\n\n".join(
-        f"=== {r.agent} (severity: {r.severity}) ===\n" + "\n".join(f"- {f}" for f in r.findings)
-        for r in results
-    )
-
-    return chat_completion_text(
-        client,
-        MODEL,
-        system="""You are a senior engineering lead synthesising a multi-agent code review.
-Your job is to:
-1. Deduplicate overlapping findings
-2. Prioritise by business risk (security > correctness > performance > style)
-3. Write a clear, actionable report with a numbered priority list
-4. Give an overall risk rating and a go/no-go recommendation""",
-        user=(
-            f"Original code:\n```python\n{code}\n```\n\nSpecialist findings:\n{findings_text}\n\n"
-            f"Write the final review report."
+    security_task = Task(
+        description=f"Perform a thorough security audit of this Python code:\n\n{code_block}",
+        expected_output=(
+            "A bulleted list of security vulnerabilities found, each with: "
+            "vulnerability name, affected function, description, and severity (critical/high/medium/low)."
         ),
-        max_tokens=2000,
+        agent=security_agent,
     )
 
+    style_task = Task(
+        description=f"Perform a thorough code quality review of this Python code:\n\n{code_block}",
+        expected_output=(
+            "A bulleted list of code quality issues found, each with: "
+            "issue type, affected location, description, and severity (high/medium/low)."
+        ),
+        agent=style_agent,
+    )
 
-def main(code: Optional[str] = None):
+    performance_task = Task(
+        description=f"Perform a thorough performance and scalability review of this Python code:\n\n{code_block}",
+        expected_output=(
+            "A bulleted list of performance issues found, each with: "
+            "issue type, affected location, description, and impact (high/medium/low)."
+        ),
+        agent=performance_agent,
+    )
+
+    synthesis_task = Task(
+        description=(
+            "Using the findings from the security, style, and performance agents, "
+            "produce a final synthesised code review report."
+        ),
+        expected_output=(
+            "A numbered priority list of all unique findings ranked by business risk, "
+            "with an overall risk rating (Critical/High/Medium/Low) and "
+            "a clear GO / NO-GO recommendation with justification."
+        ),
+        agent=orchestrator_agent,
+        context=[security_task, style_task, performance_task],
+    )
+
+    return security_task, style_task, performance_task, synthesis_task
+
+
+# ─── Runner ───────────────────────────────────────────────────────────────────
+
+def review(code: Optional[str] = None) -> str:
     code = code or SAMPLE_CODE
+
     print("=" * 60)
-    print("MULTI-AGENT CODE REVIEWER")
+    print("MULTI-AGENT CODE REVIEWER — CrewAI")
     print("=" * 60)
     print(f"\nCode to review ({len(code.splitlines())} lines):\n")
     print(code)
     print("\n" + "=" * 60 + "\n")
 
-    results = asyncio.run(run_parallel_review(code))
+    security_task, style_task, performance_task, synthesis_task = build_tasks(code)
 
-    for r in results:
-        severity_icon = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "🟢"}.get(r.severity, "⚪")
-        print(f"{severity_icon} {r.agent}: {len(r.findings)} finding(s) [{r.severity}]")
-        for f in r.findings:
-            print(f"   • {f}")
-        print()
+    crew = Crew(
+        agents=[security_agent, style_agent, performance_agent, orchestrator_agent],
+        tasks=[security_task, style_task, performance_task, synthesis_task],
+        process=Process.sequential,  # specialists run first, then orchestrator synthesises
+        verbose=True,
+    )
 
-    print("=" * 60)
-    final_report = orchestrate(code, results)
-    print("\n📋 FINAL REPORT\n")
-    print(final_report)
+    result = crew.kickoff()
+    print("\n" + "=" * 60)
+    print(" FINAL REPORT\n")
+    print(result.raw)
+    return result.raw
 
 
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         with open(sys.argv[1]) as f:
-            main(f.read())
+            review(f.read())
     else:
-        main()
+        review()
