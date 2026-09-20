@@ -18,3 +18,4 @@ eval_report_*.json
 .DS_Store
 .idea/
 .vscode/
+*.code-workspace
