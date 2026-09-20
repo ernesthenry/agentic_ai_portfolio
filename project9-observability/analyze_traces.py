@@ -8,6 +8,9 @@ import os
 import sys
 from pathlib import Path
 
+import pandas as pd
+import phoenix as px
+
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
@@ -17,13 +20,6 @@ OUTPUT_COST_PER_M = float(os.environ.get("LLM_COST_OUTPUT_PER_MILLION", "0.60"))
 
 
 def analyze() -> None:
-    try:
-        import pandas as pd
-        import phoenix as px
-    except ImportError:
-        print("Run: pip install arize-phoenix pandas")
-        sys.exit(1)
-
     client = px.Client()
 
     try:

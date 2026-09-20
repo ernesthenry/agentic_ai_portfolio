@@ -18,7 +18,14 @@ from llama_index.core import Settings, StorageContext, VectorStoreIndex
 from llama_index.core.memory import ChatMemoryBuffer
 from llama_index.core.schema import TextNode
 from llama_index.core.tools import FunctionTool
+from llama_index.embeddings.openai import OpenAIEmbedding
+from llama_index.llms.openai import OpenAI as LlamaOpenAI
 from llama_index.vector_stores.chroma import ChromaVectorStore
+
+try:
+    from llama_index.embeddings.fastembed import FastEmbedEmbedding
+except ImportError:
+    FastEmbedEmbedding = None  # type: ignore
 
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
@@ -43,16 +50,14 @@ def setup_llama_settings() -> None:
     model = os.environ.get("LLM_MODEL", "gpt-4o-mini")
 
     if openai_key:
-        from llama_index.llms.openai import OpenAI as LlamaOpenAI
-        from llama_index.embeddings.openai import OpenAIEmbedding
         Settings.llm = LlamaOpenAI(model=model, api_key=openai_key)
         Settings.embed_model = OpenAIEmbedding(
             model="text-embedding-3-small", api_key=openai_key
         )
     elif router_key:
         # OpenRouter for LLM; local FastEmbed for embeddings (no embedding endpoint on OpenRouter)
-        from llama_index.llms.openai import OpenAI as LlamaOpenAI
-        from llama_index.embeddings.fastembed import FastEmbedEmbedding
+        if FastEmbedEmbedding is None:
+            raise RuntimeError("FastEmbedEmbedding not installed. Run: pip install llama-index-embeddings-fastembed")
         Settings.llm = LlamaOpenAI(
             model=model,
             api_key=router_key,

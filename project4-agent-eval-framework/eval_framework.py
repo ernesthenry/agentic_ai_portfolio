@@ -6,12 +6,18 @@ Framework: DeepEval >= 1.0
 Observability: DeepEval has its own trace dashboard (deepeval.com) — login optional
 """
 
+import json
 import os
 import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
+
+from deepeval import evaluate
+from deepeval.metrics import BaseMetric, GEval
+from deepeval.models import DeepEvalBaseLLM
+from deepeval.test_case import LLMTestCase, LLMTestCaseParams
 
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
@@ -24,11 +30,6 @@ router_key = os.environ.get("OPENROUTER_API_KEY")
 if router_key and not os.environ.get("OPENAI_API_KEY"):
     os.environ["OPENAI_API_KEY"] = router_key
     os.environ["OPENAI_BASE_URL"] = "https://openrouter.ai/api/v1"
-
-from deepeval import evaluate
-from deepeval.metrics import BaseMetric, GEval
-from deepeval.models import DeepEvalBaseLLM
-from deepeval.test_case import LLMTestCase, LLMTestCaseParams
 
 client = build_openai_compat_client()
 MODEL = get_chat_model()
@@ -246,7 +247,6 @@ def run_benchmark(
         ],
     }
 
-    import json
     out_path = f"eval_report_{suite_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
     Path(out_path).write_text(json.dumps(report, indent=2))
     print(f"\n📄 Report saved to: {out_path}")

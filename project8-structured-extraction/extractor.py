@@ -13,6 +13,7 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
+from openai import AsyncOpenAI
 from pydantic import BaseModel, Field, field_validator
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.models.openai import OpenAIModel
@@ -76,7 +77,6 @@ class ExtractionDeps(BaseModel):
 # ─── Model setup ──────────────────────────────────────────────────────────────
 
 def build_model() -> OpenAIModel:
-    from openai import AsyncOpenAI
     router_key = os.environ.get("OPENROUTER_API_KEY")
     openai_key = os.environ.get("OPENAI_API_KEY")
     model_name = os.environ.get("LLM_MODEL", "gpt-4o-mini")
