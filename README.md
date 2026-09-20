@@ -29,7 +29,7 @@ Two complementary layers:
 
 ```bash
 # 1. Clone and enter the repo
-git clone <repo-url> && cd agentic_ai_portfolio
+git clone https://github.com/ernesthenry/agentic_ai_portfolio && cd agentic_ai_portfolio
 
 # 2. Copy and fill in your API keys
 cp .env.example .env
